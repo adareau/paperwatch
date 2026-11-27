@@ -9,3 +9,4 @@ __venv__
 notes_deploiement.md
 *.code-workspace
 test.sql
+db/*.joblib

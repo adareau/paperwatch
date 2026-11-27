@@ -1,0 +1,114 @@
+#! /usr/bin/env python3
+"""
+paper_trainer script
+
+trains the ml score model on viewed papers (target = selected),
+prints a chronological evaluation, and saves the model used by paper_analyzer.
+
+    ./__venv__/bin/python3 ./scripts/paper_trainer [--test-months 4]
+
+The first run computes embeddings for all papers (can take ~1h on CPU);
+later runs only embed new papers.
+"""
+
+# % IMPORTS
+
+import argparse
+import sqlite3
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+from sklearn.metrics import average_precision_score
+
+# % LOCAL IMPORT
+
+import ml_scorer as ml
+
+# % SETTINGS
+
+DIR = Path(__file__).parents[0]  # returns the script directory
+DB_PATH = DIR / ".." / "db" / "paperwatch.sqlite"
+
+VARIANTS = {"tfidf": ("tfidf",), "emb": ("emb",), "tfidf+emb": ("tfidf", "emb")}
+C_GRID = [0.3, 1, 3, 10, 30, 100]
+
+# % FUNCTIONS
+
+
+def evaluate(y, s):
+    """AP + number of papers to read (by decreasing score) to catch X% of selections"""
+    y = np.asarray(y)
+    cum = np.cumsum(y[np.argsort(-np.asarray(s, float), kind="stable")])
+    read = lambda f: int(np.searchsorted(cum, np.ceil(f * y.sum())) + 1)
+    return {
+        "AP": round(average_precision_score(y, s), 3),
+        "read@80%": read(0.8),
+        "read@95%": read(0.95),
+        "read@100%": read(1.0),
+    }
+
+
+def fit_predict(use, C, train, test):
+    feat = ml.Featurizer(use).fit(train)
+    clf = ml.make_classifier(C).fit(feat.transform(train), train["selected"])
+    return clf.predict_proba(feat.transform(test))[:, 1]
+
+
+# % MAIN ROUTINE
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--test-months", type=int, default=4)
+    args = parser.parse_args()
+
+    # -- 1 - load viewed papers (with embeddings)
+    with sqlite3.connect(DB_PATH) as db_con:
+        ml.ensure_embeddings(db_con)
+        df = ml.load_papers(db_con, "viewed = True")
+
+    # -- 2 - chronological split : train | (validation) | test
+    t_cut = df["date_added"].max() - pd.DateOffset(months=args.test_months)
+    v_cut = t_cut - pd.DateOffset(months=3)
+    train, test = df[df.date_added < t_cut], df[df.date_added >= t_cut]
+    fit, val = train[train.date_added < v_cut], train[train.date_added >= v_cut]
+    print(
+        f"train: {len(train)} papers ({train.selected.sum()} selected) | "
+        f"test: {len(test)} papers ({test.selected.sum()} selected), "
+        f"from {t_cut.date()}\n"
+    )
+
+    # -- 3 - evaluate variants (C chosen on validation set)
+    report, best_C = {}, {}
+    for name, use in VARIANTS.items():
+        val_ap = {
+            C: average_precision_score(val.selected, fit_predict(use, C, fit, val))
+            for C in C_GRID
+        }
+        best_C[name] = max(val_ap, key=val_ap.get)
+        scores = fit_predict(use, best_C[name], train, test)
+        report[f"{name} (C={best_C[name]})"] = evaluate(test.selected, scores)
+    report["baseline: total_score"] = evaluate(
+        test.selected, test.keywords_score + test.authors_score
+    )
+    print(pd.DataFrame(report).T.to_string())
+
+    # -- 4 - final model : tfidf + embeddings, trained on all viewed papers
+    C = best_C["tfidf+emb"]
+    feat = ml.Featurizer(VARIANTS["tfidf+emb"]).fit(df)
+    clf = ml.make_classifier(C).fit(feat.transform(df), df["selected"])
+    joblib.dump({"featurizer": feat, "clf": clf}, ml.MODEL_PATH)
+    print(f"\nmodel (tfidf+emb, C={C}, {len(df)} papers) saved to {ml.MODEL_PATH}")
+
+    # -- 5 - sanity check : most influential words
+    names = feat.tfidf.get_feature_names_out()
+    w = clf.coef_[0][: len(names)]
+    print("\n(+) terms:", ", ".join(names[np.argsort(-w)[:20]]))
+    print("(-) terms:", ", ".join(names[np.argsort(w)[:20]]))
+
+
+# % EXECUTION
+if __name__ == "__main__":
+    main()

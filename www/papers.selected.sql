@@ -23,7 +23,7 @@ set card_content="%s ```%s```
 
 [mark as viewed](papers.selected.sql?viewed_paper_id=%i)  |  [select](papers.selected.sql?select_paper_id=%i)  | [details](papers.details.sql?id=%i)"
 
-set card_footer="keywords:%i | authors:%i | %s"
+set card_footer="keywords:%i | authors:%i | ml:%s | %s"
 
 -- == TITLE
 select 'title' as component, 'papers : freshly selected' as contents;
@@ -48,7 +48,7 @@ select
                  when total_score > 1 then 'green'
                  else 'gray'
     end) as color,
-    format($card_footer, keywords_score, authors_score, keywords_tags) as footer_md,
+    format($card_footer, keywords_score, authors_score, ifnull(round(ml_score, 2), '-'), keywords_tags) as footer_md,
     (select case when authors_score > 0 then 'user-hexagon'
                  else format('hexagon-number-%i', total_score)
     end) as icon
@@ -57,6 +57,7 @@ from papers
 where viewed=False
 and total_score > 0
 order by
+    ml_score desc nulls last,
     authors_score desc,
     total_score desc
 ;

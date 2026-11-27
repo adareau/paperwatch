@@ -106,6 +106,10 @@ select
     total_score    as description
     from papers where id=$id;
 select
+    'ml score' as title,
+    ifnull(round(ml_score, 3), '-')    as description
+    from papers where id=$id;
+select
     'keywords' as title,
     keywords_tags    as description
     from papers where id=$id;

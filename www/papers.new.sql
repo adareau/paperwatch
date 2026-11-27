@@ -78,7 +78,7 @@ where $paper_number>0;
 -- PAPER DISPLAY
 set paper_content= "%s[<b><font color='#182433'> %s </font></b>](%s)<br/>
 %s <br/>
-[%s](papers.new.sql?%s=%i&selected_feed=%s) | [details](papers.details.sql?id=%i)
+[%s](papers.new.sql?%s=%i&selected_feed=%s) | [details](papers.details.sql?id=%i) | ml: %s
 ";
 
 select 'text' as component;
@@ -100,13 +100,15 @@ select
             end),
             id,
             sqlpage.url_encode($selected_feed),
-            id
+            id,
+            ifnull(round(ml_score, 2), '-')
     ) as unsafe_contents_md
 from papers
 where viewed=False
 and analyzed=True
 and total_score=0
-and feed_display_name=$selected_feed;
+and feed_display_name=$selected_feed
+order by ml_score desc nulls last;
 
 -- READ ALL
 

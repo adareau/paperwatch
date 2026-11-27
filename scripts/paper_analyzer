@@ -19,6 +19,10 @@ from sql_connect import sqlconnector
 DIR = Path(__file__).parents[0]  # returns the script directory
 DB_PATH = DIR / ".." / "db" / "paperwatch.sqlite"
 
+# papers with total_score=0 but ml_score >= ML_KEEP_THRESHOLD are not deleted
+# during cleanup (None = disabled)
+ML_KEEP_THRESHOLD = None
+
 
 # % FUNCTIONS
 
@@ -192,8 +196,25 @@ def clean_database(db_con):
     analyzed = True and total_score=0 and force_keep_after_analysis is False)
     """
     write_log("analysis", "clean database")
-    req = "DELETE from papers where analyzed=True and total_score=0 and force_keep_after_analysis=False;"
+    req = "DELETE from papers where analyzed=True and total_score=0 and force_keep_after_analysis=False"
+    if ML_KEEP_THRESHOLD is not None:
+        req += f" and ifnull(ml_score, 0) < {ML_KEEP_THRESHOLD}"
     db_con.execute(req)
+
+
+def compute_ml_score(papers):
+    """
+    machine-learning score (see ml_scorer.py)
+    optional : skipped (and logged) if dependencies or trained model are missing
+    """
+    write_log("analysis", "compute ml score")
+    try:
+        from ml_scorer import score_papers
+
+        ids = [p["id"] for p in papers]
+        score_papers(DB_PATH, ids, log=lambda msg: write_log("analysis", msg))
+    except Exception as e:
+        write_log("analysis", f"ml score skipped: {e}", error=True)
 
 
 @sqlconnector(DB_PATH)
@@ -289,6 +310,8 @@ def main():
     results = analyze_papers(papers, keywords, authors, analysis_id)
     # -- 5 - update papers table
     res = store_results(results)
+    # -- 5b - machine-learning score
+    compute_ml_score(papers)
     # -- 6 - prepare stats
     stats = prepare_stats(results, papers)
     # -- 7 - store result
