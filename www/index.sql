@@ -70,38 +70,8 @@ select
     'Dismiss' as title
 from papers where id=$select_paper_id;
 
--- ==== LAST SELECTED PAPERS
-
-select
-    'list'                 as component,
-    format('Freshly selected papers (%i)', $papers_to_review_selected) as title,
-    TRUE                   as wrap,
-    TRUE                   as compact
-where $papers_to_review_selected > 0;
-select
-    title            as title,
-    'index.sql?select_paper_id=' || id as edit_link,
-    'index.sql?viewed_paper_id=' || id as view_link,
-    link as link,
-    format("%s ```%s``` ", author_display, feed_display_name) as description_md,
-    -- (select case when authors_score > 0 then 'red'
-    --              when total_score > 1 then 'green'
-    --              else 'gray'
-    -- end) as color,
-    (select case when authors_score > 0 then 'user-hexagon'
-                 else format('hexagon-number-%i', total_score)
-    end) as icon
-
-from papers
-where viewed=False
-and total_score > 0
-order by
-    authors_score desc,
-    total_score desc
-limit 10;
-
 -- ==== HIGHEST ML SCORES
--- unread papers with the best ml score, except those already listed above
+-- unread papers with the best ml score
 
 set papers_with_ml_score = select count(*)
                            from papers
@@ -128,17 +98,48 @@ where viewed=False
 and analyzed=True
 and selected is not True
 and ml_score is not null
+order by ml_score desc
+limit 10;
+
+-- ==== LAST SELECTED PAPERS
+-- except those already listed above
+
+select
+    'list'                 as component,
+    format('Freshly selected papers (%i)', $papers_to_review_selected) as title,
+    TRUE                   as wrap,
+    TRUE                   as compact
+where $papers_to_review_selected > 0;
+select
+    title            as title,
+    'index.sql?select_paper_id=' || id as edit_link,
+    'index.sql?viewed_paper_id=' || id as view_link,
+    link as link,
+    format("%s ```%s``` ", author_display, feed_display_name) as description_md,
+    -- (select case when authors_score > 0 then 'red'
+    --              when total_score > 1 then 'green'
+    --              else 'gray'
+    -- end) as color,
+    (select case when authors_score > 0 then 'user-hexagon'
+                 else format('hexagon-number-%i', total_score)
+    end) as icon
+
+from papers
+where viewed=False
+and total_score > 0
 and id not in (
     select id
     from papers
     where viewed=False
-    and total_score > 0
-    order by
-        authors_score desc,
-        total_score desc
+    and analyzed=True
+    and selected is not True
+    and ml_score is not null
+    order by ml_score desc
     limit 10
 )
-order by ml_score desc
+order by
+    authors_score desc,
+    total_score desc
 limit 10;
 
 

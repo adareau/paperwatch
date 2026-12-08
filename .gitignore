@@ -10,3 +10,5 @@ notes_deploiement.md
 *.code-workspace
 test.sql
 db/*.joblib
+migration_notes.md
+.hf_cache/
