@@ -92,6 +92,7 @@ def _get_authors_list(value, type):
         "cs-list",
     ]
     assert type in implemented_types, f"implemented author types = {implemented_types}"
+    value = value if value is not None else ""  # handles None case
     match type:
         case "cs-list":
             value = value.replace(" and ", "")
