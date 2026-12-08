@@ -100,6 +100,47 @@ order by
     total_score desc
 limit 10;
 
+-- ==== HIGHEST ML SCORES
+-- unread papers with the best ml score, except those already listed above
+
+set papers_with_ml_score = select count(*)
+                           from papers
+                           where viewed = False
+                           and analyzed = True
+                           and selected is not True
+                           and ml_score is not null;
+
+select
+    'list'                 as component,
+    'Highest ML scores'    as title,
+    TRUE                   as wrap,
+    TRUE                   as compact
+where $papers_with_ml_score > 0;
+select
+    title            as title,
+    'index.sql?select_paper_id=' || id as edit_link,
+    'index.sql?viewed_paper_id=' || id as view_link,
+    link as link,
+    format("%s ```%s``` ml: %.2f", author_display, feed_display_name, ml_score) as description_md,
+    'sparkles' as icon
+from papers
+where viewed=False
+and analyzed=True
+and selected is not True
+and ml_score is not null
+and id not in (
+    select id
+    from papers
+    where viewed=False
+    and total_score > 0
+    order by
+        authors_score desc,
+        total_score desc
+    limit 10
+)
+order by ml_score desc
+limit 10;
+
 
 -- ==== Display stats
 
